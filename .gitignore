@@ -1,0 +1,5 @@
+__pycache__/
+*.pyc
+*_FeCalc.xlsx
+~$*.xlsx
+.DS_Store

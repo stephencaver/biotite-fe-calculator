@@ -43,6 +43,7 @@ H_APFU = 2.0              # H atoms per formula unit, fixed as in the spreadshee
 TOTAL_MIN = 96.0          # analyses whose oxide total (wt%, incl. H2O) is
 TOTAL_MAX = 101.5         # outside this range are flagged
 EXCLUDE_FLAGGED_FROM_MEANS = True
+PREFERRED_SHEET = "working"   # read this sheet when the file has one; else the first JEOL table
 
 # ---------------------------------------------------------------------------
 # Chemistry: values copied from the spreadsheet so results match it
@@ -275,10 +276,21 @@ def _num(v):
         return None
 
 
-def read_jeol_export(path: Path):
-    """Return (analyses, messages). Only 'Un' (unknown) rows are kept."""
+def read_jeol_export(path: Path, sheet_name: str | None = None):
+    """Return (analyses, messages). Only 'Un' (unknown) rows are kept.
+
+    Reads `sheet_name` if given; otherwise a sheet called PREFERRED_SHEET if the
+    file has one; otherwise the first sheet holding a JEOL table.
+    """
     messages = []
-    for sheet, rows in _read_rows(path):
+    sheets = list(_read_rows(path))
+    if sheet_name:
+        sheets = [s for s in sheets if s[0].strip().lower() == sheet_name.strip().lower()]
+        if not sheets:
+            raise SystemExit(f"No sheet called '{sheet_name}' in {path.name}.")
+    else:
+        sheets.sort(key=lambda s: s[0].strip().lower() != PREFERRED_SHEET.lower())
+    for sheet, rows in sheets:
         header_idx = next((i for i, r in enumerate(rows)
                            if r and _norm_header(r[0]) == "SAMPLE"), None)
         if header_idx is None:
@@ -407,7 +419,13 @@ def write_workbook(analyses, out_path: Path, source: Path, messages, settings):
 
     def group_header(ws, un, ncols):
         names = sorted({a.name for a in groups[un]})
-        r = put_row(ws, [f"Un {un}", " / ".join(names)] + [None] * (ncols - 2), [None] * ncols,
+        if len(names) == 1:
+            label = names[0]
+        else:   # shared leading name parts, e.g. ROCK-B_BSE1_bt1 ... _bt9 -> ROCK-B_BSE1
+            common = os.path.commonprefix([n.split("_") for n in names])
+            label = "_".join(common) or " / ".join(names)
+            label += f"  ({len(names)} point names)"
+        r = put_row(ws, [f"Un {un}", label] + [None] * (ncols - 2), [None] * ncols,
                     fill=group_fill, font=bold)
         return r
 
@@ -585,12 +603,12 @@ def default_output(path: Path) -> Path:
     return path.with_name(f"{path.stem}_FeCalc.xlsx")
 
 
-def process(in_path, out_path=None, total_min=TOTAL_MIN, total_max=TOTAL_MAX):
+def process(in_path, out_path=None, total_min=TOTAL_MIN, total_max=TOTAL_MAX, sheet=None):
     in_path = Path(in_path).expanduser().resolve()
     out_path = Path(out_path).expanduser().resolve() if out_path else default_output(in_path)
     if out_path == in_path:
         raise SystemExit("The output file would overwrite the input; choose another name.")
-    analyses, messages = read_jeol_export(in_path)
+    analyses, messages = read_jeol_export(in_path, sheet)
     if not analyses:
         raise SystemExit("No 'Un' analyses found in the file.")
     for a in analyses:
@@ -668,13 +686,15 @@ def main(argv=None):
     p.add_argument("input", nargs="?", help="JEOL export (.xlsx, .xls, .csv, .txt). "
                                             "Omit to choose a file in a dialog.")
     p.add_argument("-o", "--output", help="output .xlsx (default: <input>_FeCalc.xlsx)")
+    p.add_argument("--sheet", help=f"sheet to read (default: '{PREFERRED_SHEET}' if present, "
+                                   "else the first JEOL table)")
     p.add_argument("--min-total", type=float, default=TOTAL_MIN, help=f"default {TOTAL_MIN}")
     p.add_argument("--max-total", type=float, default=TOTAL_MAX, help=f"default {TOTAL_MAX}")
     p.add_argument("--open", action="store_true", help="open the result when done")
     args = p.parse_args(argv)
     if not args.input:
         return run_gui()
-    out, summary, messages = process(args.input, args.output, args.min_total, args.max_total)
+    out, summary, messages = process(args.input, args.output, args.min_total, args.max_total, args.sheet)
     print("\n".join(messages + [summary]))
     if args.open:
         open_file(out)

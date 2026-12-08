@@ -55,12 +55,18 @@ you run them.
   python biotite_calc.py "path/to/export.xlsx"
   ```
 
-  Options: `-o output.xlsx`, `--min-total 96`, `--max-total 101.5`, `--open`.
+  Options: `-o output.xlsx`, `--sheet NAME`, `--min-total 96`, `--max-total 101.5`, `--open`.
 
 ## What the input must look like
 
 This is the JEOL export as it comes off the instrument (`.xlsx`, `.xls`,
-`.csv` or tab-separated `.txt`):
+`.csv` or tab-separated `.txt`), or a compiled workbook with the same columns.
+
+**Which sheet is read:** a sheet named `working` if the file has one; otherwise the first sheet that
+holds a JEOL table. Use `--sheet NAME` to pick another. The sheet used is listed on the output's
+*About* tab.
+
+The table needs:
 
 - a header row whose first cell is `SAMPLE`
 - oxide columns named like `SiO2 WT%`, ` FeO WT%`, `H2O WT%`. Columns are

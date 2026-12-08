@@ -110,5 +110,48 @@ class EndToEnd(unittest.TestCase):
             self.assertEqual(inp.cell(row=6, column=mno_col).value, 0)  # negative -> 0
 
 
+def _sheet(ws, rows):
+    for line in ["path", "Lab", "Instrument", "Project", "Nominal Beam:  1"]:
+        ws.append([line])
+    ws.append(["  SAMPLE", "    LINE", "SiO2 WT%", "TiO2 WT%", "Al2O3 WT%", " FeO WT%", " MnO WT%",
+               " MgO WT%", " CaO WT%", "Na2O WT%", " K2O WT%", " H2O WT%"])
+    for r in rows:
+        ws.append(r)
+
+
+class SheetChoice(unittest.TestCase):
+    def make(self, d):
+        import openpyxl
+        wb = openpyxl.Workbook()
+        _sheet(wb.active, [["Un   1  RAW_A", 1, 36.5, 3.2, 15.8, 19.4, 0.25, 11.2, 0.05, 0.2, 9.4, 3.95]])
+        wb.active.title = "Sheet2"
+        _sheet(wb.create_sheet("working"),
+               [[f"Un   7  ROCK-B_BSE1_bt{i}", None, 37.6, 1.6, 17.9, 15.1, 0.1, 12.8, 0.02, 0.2, 10.4, 4.05]
+                for i in (1, 2, 3)])
+        path = Path(d) / "two_sheets.xlsx"
+        wb.save(path)
+        return path
+
+    def test_working_sheet_preferred(self):
+        with tempfile.TemporaryDirectory() as d:
+            analyses, msgs = bc.read_jeol_export(self.make(d))
+            self.assertEqual({a.un for a in analyses}, {7})
+            self.assertIn("'working'", msgs[0])
+
+    def test_sheet_option(self):
+        with tempfile.TemporaryDirectory() as d:
+            analyses, _ = bc.read_jeol_export(self.make(d), "Sheet2")
+            self.assertEqual({a.un for a in analyses}, {1})
+            with self.assertRaises(SystemExit):
+                bc.read_jeol_export(self.make(d), "nope")
+
+    def test_group_label(self):
+        import openpyxl
+        with tempfile.TemporaryDirectory() as d:
+            out, _, _ = bc.process(self.make(d))
+            ws = openpyxl.load_workbook(out)["Summary"]
+            self.assertEqual(ws["B5"].value, "ROCK-B_BSE1  (3 point names)")
+
+
 if __name__ == "__main__":
     unittest.main()
